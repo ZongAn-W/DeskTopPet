@@ -15,9 +15,13 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\DesktopPet.Core\DesktopPet.Core.csproj" />
-    <!-- One folder per animation; the folder name is the state prefix the loader looks for.
-         Recursive so adding a new state is just dropping in a folder. Assets\Character itself
-         holds only subfolders, so this cannot pick up loose stray images. -->
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Pixel prototype: manifest plus every sheet are embedded, so the mode needs no external
+         files at runtime. The legacy video pipeline remains available as the fallback. -->
+    <None Remove="Assets\Pixel\**" />
+    <EmbeddedResource Include="Assets\Pixel\animations.json" LogicalName="DesktopPet.Pixel.animations.json" />
+    <EmbeddedResource Include="Assets\Pixel\*.png" LogicalName="DesktopPet.Pixel.%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Assets\Video\LeftWalk\*.mov" CopyToOutputDirectory="PreserveNewest"

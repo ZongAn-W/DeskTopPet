@@ -77,6 +77,22 @@ public sealed class PreferencesStoreTests
     }
 
     [Fact]
+    public void Pixel_animation_choice_round_trips_and_defaults_to_video()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"desktop-pet-{Guid.NewGuid():N}.json");
+        try
+        {
+            Assert.False(new PreferencesStore(path).Load().UsePixelAnimation);
+            var original = new PetPreferences("PRIMARY", 100, false, false) { UsePixelAnimation = true };
+            new PreferencesStore(path).Save(original);
+
+            Assert.True(new PreferencesStore(path).Load().UsePixelAnimation);
+            Assert.Equal(original, new PreferencesStore(path).Load());
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+
+    [Fact]
     public void Invalid_saved_speeds_use_the_default_speed()
     {
         var path = Path.Combine(Path.GetTempPath(), $"desktop-pet-{Guid.NewGuid():N}.json");

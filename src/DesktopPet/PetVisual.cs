@@ -8,7 +8,7 @@ using Point = System.Windows.Point;
 
 namespace DesktopPet;
 
-public sealed class PetVisual : FrameworkElement
+public sealed class PetVisual : FrameworkElement, IPetVisual
 {
     // Design canvas the sprite frames are authored on; also the vector placeholder's coordinate space.
     public const double DesignWidth = 180;
@@ -43,6 +43,9 @@ public sealed class PetVisual : FrameworkElement
     public bool FacingRight { get; set; } = true;
     public bool IsUsingVideo => _videoFrames.Count > 0;
     public bool IsExternalAnimationActive => _externalAnimationActive;
+    public string SourceLabel => IsUsingVideo ? "动画源：视频" : "动画源：视频不可用";
+    public double DisplayWidth => DesignWidth;
+    public double DisplayHeight => DesignHeight;
 
     /// <summary>
     /// True after the current state's complete clip has been installed. Completed missing clips are
