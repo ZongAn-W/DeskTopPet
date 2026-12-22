@@ -12,5 +12,7 @@
         ShowActivated="True">
     <Grid Background="Transparent">
         <local:PetVisual x:Name="Pet" xmlns:local="clr-namespace:DesktopPet" />
+        <local:PixelPetVisual x:Name="PixelPet" xmlns:local="clr-namespace:DesktopPet"
+                             Visibility="Collapsed" />
     </Grid>
 </Window>

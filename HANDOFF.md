@@ -2,6 +2,96 @@
 
 这份文档用于记录每次开发后的实现结果、验证方式和后续注意事项。后续工作完成后，请在顶部追加一条记录。
 
+## 2026-12-22：按反馈把皮肤肤色提亮去黄一档
+
+- 用户说“把脸部肤色变白一点”（延续清理色斑后的美化，不是换妆容模板）。先用同源clean帧做三档加色对照 `art-source/qa/fair-skin-options.png` 和实际显示大小对照；选中间自然档，保留暖调阴影，不采用更白的象牙档以免过淡。
+- 在 `.../pixminimax-4f-pinned-seed505/clean-fair/frame-01..04.png` 生成最终关键帧：只重映射7个既有暖肤色档，RGB各统一加 `(+5,+13,+23)`（上限255）：`F3C9A6→F8D6BD`（主肤色）、`FCD3AE→FFE0C5`、`EBB894→F0C5AB`、`DCAA87→E1B79E`、`D4A583→D9B29A`、`BE8D6C→C39A83`、`CA9B7B→CFA892`。每关键帧重着色约2,687–2,703个皮肤像素（含脸/耳/脖/双手，保持肤色一致）；非皮肤颜色、眉毛/眼睛/嘴唇线条/头发高光/衣服与轮廓均未重画；每帧颜色数保持不变，旧肤色档在关键帧中清零。`clean/`保留提亮前存档，`raw/`原始母版继续保留。
+- 用 `clean-fair/` 重新合成4张256原生中间帧，最终8帧在 `.../idle/seed505-8f-interpolated-256-clean-fair/`；重写运行时 `Assets/Pixel/character.png`（2048×256 RGBA；确认新主色像素17093个、旧主色像素0）与 `docs/pixel-animation/idle-505-preview.gif`；清单尺寸/时序未变。QA对比 `art-source/qa/fair-skin-before-after.png`。
+- 测试把肤色回归断言更新为 `All_eight_embedded_frames_have_clean_fair_cheek_skin_without_freckle_pixels`：全部8帧的46个脸颊坐标解码为RGBA(B189,G214,R248,A255)=#F8D6BD。全量仍 **279 Core + 80 Windows = 359项**通过。同步更新根README、像素README（新增7档映射表）、美术brief、Assets说明；本地Markdown链接52个全部可达。
+- 部署：备份偏好 `art-source/backups/preferences-before-fair-skin-publish.json`，WM_CLOSE优雅关闭上一版PID41132；重新 `publish.ps1` 生成 EXE 162,186,821 bytes，SHA-256 `B470682A83798E256C6F8164C89D5487E75B9170251840B6345A790656D938C2`，更新 `使用说明.txt`。通过快捷方式启动验证：新进程 PID48932，Responding=True，可见窗口仍80×124 px，位置 x=1577、y=895，偏好保留肤色版对应像素模式/速度/位置。
+
+## 2026-12-22：整体文档梳理（当前版与历史存档分离）
+
+- 重写根 [README.md](README.md) 为中文当前总览：两种动画后端规格/依赖、功能表、快速开始/发布脚本行为、真实目录结构、本地数据与隐私、359项测试范围、已知限制。移除旧“PNG逐帧为运行时/已提交回退/180×210唯一画布”等错误陈述，也不再引用不存在的Character帧。
+- 新增 [docs/README.md](docs/README.md) 文档索引与新鲜度标记（当前有效 vs 历史存档），新增 [docs/architecture.md](docs/architecture.md) 说明Core/WPF分层、状态机/双后端切换、视频与像素数据流、清单契约、持久化、聊天/情绪/记忆数据流和不变量。核对后特别更正：切换像素后端运行中立即生效，但`UsePixelAnimation`在正常退出保存偏好时才写入；视频不可用时不再回退PNG/矢量，只报“视频源不可用”。
+- 重写 [docs/pixel-animation/pixel-master-brief.md](docs/pixel-animation/pixel-master-brief.md) 为定稿美术决策记录：512母版→256输入→seed5054帧→清理46像素/张→256上8帧；如实记录被否决的原生8帧、旧小图插值、未接入的紫眸/蜜桃妆草稿；最初90×105/24色提案原文移至 [docs/archive/pixel-master-brief-v1-90x105.md](docs/archive/pixel-master-brief-v1-90x105.md)。同步润色 [docs/pixel-animation/README.md](docs/pixel-animation/README.md)：清单version1可选viewport/display缺省规则、验证清单、预览为显示观感模拟。
+- 重写 [src/DesktopPet/Assets/README.md](src/DesktopPet/Assets/README.md)、[src/DesktopPet/Assets/Video/README.md](src/DesktopPet/Assets/Video/README.md)、[videos/README.md](videos/README.md)：当前嵌入像素素材、本地视频真实分组/跳帧/查找顺序/发布白名单、旧动作源与历史脚本的区别。只更新 [.gitignore](.gitignore) 的过期注释，不改忽略规则。
+- 文档QA：本地Markdown链接检查全部可达（历史原文的失效相对链接已改为指向当前文档）；全量测试仍为此前记录的 **279 Core + 80 Windows = 359 项通过**，本次仅改文档/注释，无行为或素材改动，无需重新发布。
+
+## 2026-12-22：清理 seed505 基础帧脸颊褐色杂点
+
+- 定位：PixelLab 原始母版和 seed505 生成帧的脸颊上就带有 AI 留下的棕褐色像素簇（左侧成片、右侧数点），80×124 重采样后更显脏；与渲染/缩放bug无关，之前接入的脸部模板均未用于运行版。
+- 保留 `raw/frame-01..04.png` 不改作原始证据；在 `candidates/idle/pixminimax-4f-pinned-seed505/clean/` 生成清理版四帧。逐帧核对后，对同样位置的 **46 个杂点像素**（左脸41、右脸5，颜色只来自 `#DCAA87/#EBB894/#D4A583` 且位于皮肤内部，避开鼻影、嘴部阴影、发际/脸部轮廓渐变）替换为主肤色 `#F3C9A6`；不改五官、发型、衣服，不新增妆容。前后对比见 `art-source/qa/freckle-clean-before-after.png`。
+- 用清理后的256关键帧重新做预乘Alpha 50%插值8帧，保存 `candidates/idle/seed505-8f-interpolated-256-clean/`；运行时 `Assets/Pixel/character.png`（8×256=2048×256）与 `docs/pixel-animation/idle-505-preview.gif` 均更新为清理版，`animations.json` 尺寸/视口/显示/时序不变（256×256源、viewport160×248、display80×124、8帧×300ms）。
+- 测试新增 `PixelAnimationVisualTests.All_eight_embedded_frames_have_clean_cheek_skin_without_freckle_pixels`：解码嵌入的全部8帧，断言46个坐标都恢复为肤色#F3C9A6，防回流。全量 **279 Core + 80 Windows = 359项**通过。
+- 部署：备份偏好 `art-source/backups/preferences-before-clean-publish.json`，WM_CLOSE关闭上一版PID46144；`publish.ps1`生成 EXE 162,186,821 bytes，SHA-256 `73D1532E6D68E02ECE8A2518A776FBD5A334D94D5992960B184F66BEAE284ADB`，更新 `使用说明.txt`。通过快捷方式启动验证：新进程 PID41132，Responding=True，可见窗口80×124 px，位置 x=1577、y=895，usePixelAnimation=true、速度与位置保留。
+
+## 2026-12-22：保持 80×124 显示大小，运行时源帧恢复为原生 256×256
+
+- 用户问为何不能保持现在大小而分辨率256×256。确实可以：之前是为1:1硬像素显示而把运行素材预先缩成80×124，并非技术限制。现改为**源图保持256×256、显示仍80×124 DIP**，由WPF在渲染时高质量缩小；屏幕在100%缩放下仍只有80×124物理像素（这是显示面积决定的信息上限），但嵌入素材完整保留256细节，200%等更高DPI时可直接用160×248源视口无需插值。
+- 清单协议在version1内增加可选 `viewport {x,y,width,height}` 与 `display {width,height}`（均校验）；省略时兼容旧行为 canvas×scale。`PixelPetVisual`按 `frameRect+viewport` 从嵌入表裁剪缓存，DisplayWidth/Height读 `display`，源视口大于显示尺寸时用 `BitmapScalingMode.HighQuality` 缩小，否则NearestNeighbor。`PetWindow`动态窗口尺寸逻辑不变，仍为80×124，菜单/状态/快捷键均不变。
+- `Assets/Pixel/animations.json`：canvas256×256 scale1、viewport(48,0,160,248)、display80×124、8帧×300ms；`Assets/Pixel/character.png` 改为在256原始帧上做50%预乘Alpha插值的8帧横排2048×256（原4个keyframes仍为PixelLab原帧，4个中间帧为256原生合成），保存于 `art-source/pixel-pet/candidates/idle/seed505-8f-interpolated-256/`。旧的80×124运行帧素材仍留在 `seed505-8f-interpolated/` 备份。
+- 测试：Core新增viewport/display校验测试；Windows测试改为检查manifest源256×256、视口160×248、显示80×124、8帧×300ms、原帧硬透明；WPF RenderTargetBitmap实际渲染校验96DPI下80×124输出非空且出现重采样半透明/丰富过渡色，192DPI下160×248输出。全量 **279 Core + 79 Windows = 358项**通过。`docs/pixel-animation/README.md`已更新，预览GIF重新生成（仍表现相同显示观感）。
+- 部署：备份偏好 `art-source/backups/preferences-before-hires-publish.json`，WM_CLOSE关闭上一版PID16116，重新 `publish.ps1` 生成 EXE 162,186,821 bytes，SHA-256 `20A91F0B428C3B71FE92C1825AED983849456DAA81962A5748EF5D4ACB7EB323`；更新 `使用说明.txt`。通过桌面快捷方式重启并验证：新进程 PID46144、Responding=True，可见窗口仍 **80×124**（x=1577,y=895，用户把窗口拖到了新位置），偏好保留 usePixelAnimation=true/位置/速度。运行中的嵌入清单为 canvas256×256、viewport160×248、display80×124、8帧×300ms。实际WPF渲染截图存 `art-source/qa/wpf-256-source-display-80x124.png`（仅内部QA）。
+
+## 2026-12-22：发布 8 帧待机版并重启
+
+- 备份偏好到 `art-source/backups/preferences-before-8frame-publish.json`，WM_CLOSE 优雅关闭上一版（PID14864），重新 `publish.ps1`。新发布 EXE 162,146,373 bytes，SHA-256 `08DE670B31E4989CBF314C6023CD76C0A2DF74C9D64BDDEEE0F83A0F3130BBB6`；`使用说明.txt` 更新为「80×124、8帧、每帧300ms、一轮2.4秒（4原帧+4过渡帧）」。
+- 通过桌面快捷方式启动验证：单一新进程 PID16116，Responding=True，可见窗口80×124 px，位置 x=1542、y=895（底边1019，延续用户拖动后的 x）。偏好保留 usePixelAnimation=true、位置与速度。PixelLab 账户余30次生成；未修改 AI/情绪/记忆数据。
+
+## 2026-12-22：待机呼吸增加到 8 帧（505 关键帧插值）
+
+- 用户希望从 4 帧增加到 8 帧。再花 2 次 PixelLab 生成（余 30 次）试了 `animate_image_pixminimax` 8 帧固定首尾 seed505-run2 与 seed515：前者轮廓在帧间明显变窄再变宽（宽123→112→123）并伴随头脸重画闪动，后者头发顶部/身体整体上下漂移且全区域闪动；输出在 `art-source/pixel-pet/candidates/idle/pixminimax-8f-pinned-seed505-run2/`、`pixminimax-8f-pinned-seed515/`，均不采用。
+- 采用保持505观感的方案：用当前80×124的4张关键帧（PixelLab frame-01..04的半尺寸版），在每对相邻关键帧（F1→F2→F3→F4→F1）之间做预乘 Alpha 50% 插值，得到4张中间帧，共8帧：`F1, blend(F1,F2), F2, blend(F2,F3), F3, blend(F3,F4), F4, blend(F4,F1)`，保存于 `art-source/pixel-pet/candidates/idle/seed505-8f-interpolated/`（frame-00..07、预览GIF、2×接触表）。
+- 运行时 `Assets/Pixel/character.png` 更新为8帧横排640×124，`animations.json` 为80×124、`idle` 8帧、每帧300ms（仍为2.4秒一轮，采样时间减半）；`docs/pixel-animation/idle-505-preview.gif` 更新为8帧×300ms、实际尺寸4×最近邻放大，README同步说明4原帧+4插值帧。
+- 测试更新并全量通过：278 Core + 79 Windows = 357项（8帧×300ms的边界/循环推进，其余尺寸/渲染断言不变）。需要再次优雅关闭运行中的旧版、重新 publish 并通过快捷方式启动后生效。
+
+## 2026-12-22：发布半尺寸慢呼吸版并重启快捷方式
+
+- 备份偏好到 `art-source/backups/preferences-before-half-publish.json`，用 WM_CLOSE 优雅关闭上一版505进程（退出时保存了用户拖到的新位置 x≈1504.67），重新运行 `publish.ps1`。新发布 EXE 162,117,701 bytes，SHA-256 `5F3452926C2FCF843B8D68BF0BF5F0F77E461359D973FE14913B5EE00AAFE63`；`使用说明.txt` 同步为 80×124、每帧600ms、一轮2.4秒。桌面快捷方式目标路径不变（仍指向 publish/win-x64-current），偏好保留 usePixelAnimation=true 与位置/速度。
+- 通过快捷方式启动验证：新进程 PID 14864，Responding=True，路径哈希等于新发布 EXE；可见窗口 80×124 px，x=1505、y=895（底边与工作区底1019对齐，上一版 y=766）。用户数据中的 AI 设置/情绪/记忆文件未改。
+
+## 2026-12-22：505 待机版缩小一半并放慢呼吸
+
+- 用户反馈「呼吸太快、模型太大，大小变小到现在的一半」。运行时四帧仍取 seed505 的 `frame-01..04`，但在先前160×248视口基础上用预乘 Alpha + Lanczos 缩到 **80×124**（线性一半、面积四分之一）；`Assets/Pixel/character.png` 改为4帧横排320×124，`animations.json` canvas 80×124 scale1，每帧 **600ms**（原180ms），一轮 **2.4s**（原0.72s）。因半尺寸重采样，帧边缘含半透明过渡色（132级以内的 Alpha），不再是硬透明；原始生成帧仍保留在 art-source，可随时恢复160×248硬边版本。
+- `PetWindow` 的窗口尺寸取自清单，像素模式窗口自动变为80×124 DIP（约2.1×3.3cm；可见角色约62×112 DIP）；视频模式与动态几何逻辑无需额外改动。菜单标签仍为「像素动画（505 待机）」，右键状态标签仍为「动画源：像素帧（505）」。
+- 测试更新：Windows 像素测试断言80×124画布/裁剪、四帧×600ms、半透明边缘存在、WPF渲染在96DPI 1:1与192DPI 2×时最近邻块一致（预乘Alpha容差）；逐帧推进与保存像素偏好显示关闭测试同步600ms节奏。全量 **278 Core + 79 Windows = 357 项**通过；`docs/pixel-animation/README.md` 与 `idle-505-preview.gif`（实际尺寸4×最近邻放大）同步。下一步需关闭当前运行实例后重新执行 `publish.ps1` 并重启快捷方式才能让桌面生效（见下条发布记录）。
+
+## 2026-12-22：发布 505 待机版并更新桌面快捷方式
+
+- 先备份 `%LocalAppData%\DesktopPet\preferences.json` 到 `art-source/backups/preferences-before-505-publish.json`，再用 WM_CLOSE 优雅关闭两个旧发布版进程（8900/18788），等待其正常退出并保存状态；随后运行 `publish.ps1` 重新生成 `publish/win-x64-current/DesktopPet.exe`（162,121,797 bytes，SHA-256 `2F32B49C80C5568EA8F2F7238E2129773B8FBAF30E820AC0767E05BA357927E3`，11 个视频/FFmpeg 素材共 352.1 MB，像素素材已嵌入单文件）。
+- 在偏好中设 `usePixelAnimation: true`（其余 x/速度/监控器不变），桌面快捷方式 `C:\Users\29737\OneDrive\Desktop\DesktopPet.lnk` 的 TargetPath/WorkingDirectory 指向新的 `publish/win-x64-current/DesktopPet.exe`，图标改用该 exe 内嵌图标，Description 标为「像素女孩（505 待机试验版）」；原 lnk 备份在 `art-source/backups/DesktopPet-before-505-publish.lnk`。
+- 通过快捷方式启动验证：仅一个 DesktopPet 进程（PID 46280），Responding=True，路径哈希与发布 EXE 一致，窗口可见且为 160×248；未修改 AI 设置、情绪、记忆数据文件。后续如需再次发布：先退出运行中的实例再跑 `publish.ps1`，避免 exe 被占用。
+
+## 2026-12-22：PixelLab MCP 试生成待机动画，接入用户选中的 seed 505
+
+- 通过已连接的 PixelLab MCP（trial）用 `animate_image_pixminimax` 以 `candidate-01-256-cutout.png` 为首尾参考生成待机候选，共试 5 个任务、花 8 次生成：8 帧未固定 seed101（1 次，头脸轮廓闪）、4 帧固定首尾 seed202（1 次，最稳）、标准 `animate_image` 4 帧 seed303（4 次，缩放/闭眼变形）、8 帧固定 seed404（1 次，中间重复帧+跳变）、4 帧固定首尾 seed505（1 次）。账户余 32 次。用户偏好 **seed505 的观感**，选它做首次试验；其轮廓在帧间约有 1px 的水平变化（强行平移对齐反而更差，已放弃，不改原帧）。生成帧是重新绘制：256 母版约121色，输出约49～53色，硬透明，衣料细节略平。
+- 运行时素材改为 `Assets/Pixel/character.png`（从 seed505 的 `frame-01..04` 各取 256×256 的中间 160×248 视口，四帧横排 640×248）和新的 `animations.json`（canvas 160×248 scale1；`idle` 4 帧×180ms 循环；全部 `PetState` 暂映射 `idle`；无 blink/clickGesture）。旧 90×105 Pillow 占位图、占位生成脚本和其预览已删除。原始512母版、256透明版、各候选原帧/对比图仍在 git 忽略的 `art-source/pixel-pet/`。
+- `IPetVisual` 增加 `DisplayWidth/DisplayHeight`，`PixelPetVisual` 不再写死180×210而是取清单画布×缩放；`PetWindow` 的 `_petWidth/_petHeight` 随后端变化（视频180×210，像素160×248），启动时先选后端再按对应尺寸放置，运行中切换围绕底边中点缩放并保存；像素模式暂禁止自动散步，聊天气泡/完整窗口定位使用动态尺寸。`docs/pixel-animation/README.md` 已改写为当前505规格并附 `idle-505-preview.gif`；`pixel-master-brief.md` 顶部注明512/256实际采用、90×105仅为历史规格。
+- 验证：Release 构建 0 警告 0 错误；全量 **278 Core + 79 Windows = 357 项**通过。Windows 测试更新为断言新清单画布160×248、1个 idle 片段/4帧×180ms、硬透明、逐帧推进与循环、WPF 实际渲染在96DPI下1:1及192DPI下2×逐像素一致、窗口切换时宽高160×248/180×210与保存像素偏好的 Show/Close。150%等非整数系统缩放会1源像素映射1.5物理像素而不均匀，已写入文档。未替换或重启正在运行的 publish/win-x64-current（仍是旧视频版）；可直接运行 `src/DesktopPet/bin/Release/net8.0-windows/DesktopPet.exe` 右键切到「像素动画（505 待机）」试用。
+
+## 2026-12-22：像素母版第一步——参考整理与角色规格
+
+- 查看 `照片帧/` 两张参考：正脸是 Q 版大头女孩，黑色中分长卷发、灰色长款大衣、白衬衫、蓝色直筒牛仔裤、黑白帆布鞋，绿幕背景。之前 Pillow 占位角色的紫发紫裙与参考完全不符，仅作为管线占位，不再作为美术方向。
+- 新增 `tools/prepare_pixel_master_references.py`（Pillow+numpy）：对两张照片做绿幕抠像、去绿边、按角色裁切并留边；输出到被 `.gitignore` 忽略的 `art-source/pixel-pet/`（透明 PNG、中性底 PNG、棋盘底检查图、20 色聚类草案），不改 `照片帧/` 原图，不提交私有参考。
+- 新增 `docs/pixel-animation/pixel-master-brief.md`：角色必须保留的五官/发型/服装特征、90×105 母版占比与脚底基线、像素语言、调色板草案、图生图正反提示词与参数、本步验收标准。下一步是用正脸参考生成 3～4 个母版候选，选中并人工修成正式母版后才生成动画；本次未调用任何外部 AI 服务，也没有伪造正式像素美术。
+
+## 2026-12-22：像素动画原型（占位角色 + 数据驱动播放器）
+
+- 新增 `Assets/Pixel/animations.json` 与 `placeholder.png`：90×105 逻辑画布、2× 最近邻铺满 180×210 窗口、24 色占位像素女孩，共 5 个片段 36 帧。`idle` 8 帧循环并轻微呼吸；`blink` 2 帧仅覆盖眼睛的半闭/闭眼叠加层；`walk_right` 8 帧原地循环；`walk_left` 为其逐帧水平镜像；`wave` 10 帧单次挥手并 `next: idle`。全部 RGBA 透明通道为 0/255。`tools/make_placeholder_pixel_pet.py` 可重复生成素材、清单、GIF 与接触表，仅需 Pillow。
+- 新增 `DesktopPet.Core.PixelAnimationManifest`（解析与校验清单、必须覆盖全部 `PetState`）和 `PixelPetAnimator`（按每帧独立毫秒推进、循环/单次/next 衔接、随机眨眼叠加调度、可重播手势，纯逻辑不依赖 WPF）。`PixelPetVisual` 从嵌入资源加载 PNG，裁剪帧并用 `NearestNeighbor`+`Aliased` 绘制；像素模式不启动 FFmpeg、不读入视频素材。清单/素材错误时拒绝切换并保留视频回退。
+- `PetWindow` 通过 `IPetVisual` 在两个渲染后端间切换：右键菜单 → 动画模式 → 视频动画（完整）/ 像素动画（原型），运行中即时切换并记住选择；`PetPreferences.UsePixelAnimation` 默认 false，旧偏好文件缺字段仍为视频。`PetWindow` 新增 internal 构造重载注入 `PreferencesStore` 供隔离测试。醒着点击时像素模式在设置状态后调用 `TriggerClickGesture()`，连点会重播 `wave`，约 1.05 秒后回待机；睡觉点击仅唤醒不挥手。窗口关闭仍走 `CloseAfterExitAnimation`，像素后端会投递完成回调，等待记忆整理的流程不变。
+- 像素模式当前仅替换渲染：位移仍由原 `PetController` 的 `WalkingLeft/Right` 阶段驱动，`walk_*` 原地循环。除 Idle / WalkingLeft / WalkingRight 外，其余状态在 `stateMap` 中暂映射到 `idle`，所以转身/站定阶段会原地待机，睡觉/拖动也没有专门占位图；正式素材到位后改映射即可。
+- 新增规格文档 `docs/pixel-animation/README.md` 与预览 `placeholder-preview.gif`、`contact-sheet.png`。新增 Core 测试 `PixelAnimationTests`（9 项：清单校验、逐帧时长、循环、状态映射、眨眼调度、手势/next、末帧保持）及 `PreferencesStoreTests.Pixel_animation_choice_round_trips_and_defaults_to_video`；Windows 测试 `PixelAnimationVisualTests`（6 项：嵌入清单/裁剪、RenderTargetBitmap 逐像素确认 100% 下 2× 和 150% 下 3× 最近邻硬边、眨眼与挥手驱动、窗口后端切换、保存像素偏好后实际 Show/Close 完整关闭）。
+- 验证：Release 构建 0 警告 0 错误；全量 278 项 Core + 79 项 Windows，共 357 项通过。100% 与 150% 渲染逐像素精确；125% 是 2.5 个物理像素/逻辑像素，最近邻不会产生模糊新颜色，但像素块宽度会 2/3 交替，本原型未做物理屏采集，后续可按设备像素取整优化。测试用占位窗口仅使用临时偏好/设置路径，不调用真实 API。未替换或重启正在运行的 `publish/win-x64-current` 发布版，未调用 `publish.ps1`；下次发布才会把像素素材随程序嵌入。
+
+## 2026-12-22：整理项目目录与发布脚本
+
+- 清理生成物与旧版本：删除 `publish/` 下 5 个旧版本目录（保留并仍由桌面快捷方式使用的 `publish/win-x64-current`）、`artifacts/` 中 3 个旧发布副本，以及各 QA/工程目录的 `bin`、`obj`；保留 QA 源码、截图和报告（`artifacts/` 现约 1.4 MB）。
+- 删除空的 `src/DesktopPet/Assets/Character/`；当前发布包中删除已不被 `VideoClipCatalog` 引用的 7 个顶层旧片段（stand-right、turn-right、turn、walk-*，约 154 MB）。`videos/` 原始素材全部保留，未改运行数据与设置。
+- `publish.ps1` 改为仅复制四个实际使用的顶层片段 appear/disappear/idle-blink/sigh（缺少即报错），并清理发布目录中已知的旧顶层片段；左右行走片段和 ffmpeg 仍按原逻辑复制，避免旧片段再次进入发布包。
+- 验证：清理后从干净树运行 `dotnet test DesktopPet.sln -c Release -m:1`，通过 268 项 Core + 73 项 Windows（共 341 项）；随后再次移除生成物。发布目录 11 个素材/ffmpeg 的 SHA-256 与源文件一致，两个运行中的桌宠进程仍正常响应、未重启。项目（不含 `.git`）由约 8.25 GB 降至约 1.0 GB；本次仅修改 `publish.ps1` 与本文档。
+
 ## 2026-11-06：借鉴 dsh-fish-memory 改进长期记忆
 
 - 调研 DSH 插件 dsh-fish-memory（v1.5.5，月下载约2.1万）的记忆设计：带鲜活度衰减的条目库、常驻事实与事件分开注入、按稀有度检索词打分、注入预算与召回说明、写前备份与按 id 合并。未安装插件，只把 npm 包解到临时目录阅读源码。
@@ -305,6 +395,3 @@
 ### 附件说明
 
 素材目录内没有额外的说明文档。仓库中的 `videos/README.md` 和 `src/DesktopPet/Assets/Video/README.md` 是项目通用说明，不是覆盖用户请求的操作指令。
-
-
-

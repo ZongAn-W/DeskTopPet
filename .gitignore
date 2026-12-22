@@ -71,12 +71,23 @@ msbuild.wrn
 *.buildlog
 
 # --- Source photographs and scratch media (privacy + size) ---
-# tools/make_photo_pet.py reads tools/reference.jpg. The source photograph is
-# deliberately never committed and never bundled: only the derived,
-# background-free PNG frames under src/DesktopPet/Assets/Character/ are tracked.
+# tools/make_photo_pet.py is an early historical cutout script that reads tools/reference.jpg.
+# Source photographs and reference frames are never committed and never bundled. The legacy
+# Assets/Character PNG pipeline has been removed from runtime; current pixel art is authored
+# separately and embedded from src/DesktopPet/Assets/Pixel (see docs/pixel-animation/).
 tools/reference.jpg
 tools/reference.jpeg
 tools/reference.png
+
+# User-supplied working material kept only in the local working copy. These folders hold the
+# animation source modules and reference photo frames used when preparing art; they are large
+# and private, so they must never be committed or published.
+/动作模组/
+/照片帧/
+
+# Derived working material for the pixel-art pipeline (cutouts, prompts, AI candidates). It is
+# generated from the private reference photos above and must not be committed either.
+/art-source/
 
 # Scratch frames extracted from the reference video while authoring the art.
 # Nothing in the app reads these, and they are regenerable from the video:
@@ -94,11 +105,10 @@ tools/sample.png
 *.xcf
 *.blend*
 
-# Source clips the sprite frames were extracted from. Kept in the working copy so the art can be
-# regenerated, but never committed: they are large and machine-specific. Published videos may be
-# copied from the working tree; the frames are also committed, so a clone
-# builds and runs without these. videos/README.md itself IS committed, so the folder and the
-# regeneration instructions survive a clone.
+# Source videos for the video animation backend are large, machine-local assets. They are not
+# committed; publish.ps1 copies the four top-level runtime clips from videos/ and the six walk
+# clips from src/DesktopPet/Assets/Video/LeftWalk|RightWalk into the ignored publish output.
+# Pixel mode is embedded and independent of these files. videos/README.md itself is tracked.
 videos/*.mov
 
 # --- Python tooling ---

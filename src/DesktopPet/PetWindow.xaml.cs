@@ -17,6 +17,8 @@ public partial class PetWindow : Window
 {
     private const double PetWidth = 180;
     private const double PetHeight = 210;
+    private double _petWidth = PetWidth;
+    private double _petHeight = PetHeight;
     // Stored speed options retain their old values; travel uses DIP per second at render cadence.
     private double _leftWalkSpeed = WalkSpeedOptions.Default;
     private double _rightWalkSpeed = WalkSpeedOptions.Default;
@@ -27,12 +29,17 @@ public partial class PetWindow : Window
     // travels instead of grinding against the edge of the working area.
     private const double MinStrollRoomPx = 12;
     private readonly PetController _controller = new();
-    private readonly PreferencesStore _preferences = new();
+    private readonly PreferencesStore _preferences;
     private readonly ChatRuntime _chatRuntime;
     private readonly DispatcherTimer _timer;
     private TrayController? _tray;
     private ChatWindow? _chatWindow;
     private BubbleChatWindow? _bubbleWindow;
+    private IPetVisual _activeVisual;
+    private MenuItem? _animationStatus;
+    private MenuItem? _pixelModeMenu;
+    private MenuItem? _videoModeMenu;
+    private bool _usePixelAnimation;
     private bool _openingChat;
     private TimeSpan? _lastRenderingTime;
     private DateTime _nextWalk = DateTime.MaxValue;
@@ -44,6 +51,9 @@ public partial class PetWindow : Window
     private bool _closing;
     private bool _exitAnimationStarted;
 
+    internal bool IsPixelAnimationActive => _usePixelAnimation;
+    internal IPetVisual ActiveAnimationBackend => _activeVisual;
+
     private DipTransform CurrentDipTransform()
     {
         var source = PresentationSource.FromVisual(this);
@@ -53,12 +63,18 @@ public partial class PetWindow : Window
     }
 
     public PetWindow()
-        : this(new ChatRuntime(new HttpClient { Timeout = TimeSpan.FromSeconds(100) }, new ChatSettingsStore())) { }
+        : this(new ChatRuntime(new HttpClient { Timeout = TimeSpan.FromSeconds(100) }, new ChatSettingsStore()),
+            new PreferencesStore()) { }
 
     public PetWindow(ChatRuntime chatRuntime)
+        : this(chatRuntime, new PreferencesStore()) { }
+
+    internal PetWindow(ChatRuntime chatRuntime, PreferencesStore preferences)
     {
         _chatRuntime = chatRuntime ?? throw new ArgumentNullException(nameof(chatRuntime));
+        _preferences = preferences ?? throw new ArgumentNullException(nameof(preferences));
         InitializeComponent();
+        _activeVisual = Pet;
         ContextMenu = CreateContextMenu();
         Loaded += OnLoaded;
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -82,7 +98,11 @@ public partial class PetWindow : Window
         _leftWalkSpeed = WalkSpeedOptions.Normalize(saved.LeftWalkSpeed);
         _rightWalkSpeed = WalkSpeedOptions.Normalize(saved.RightWalkSpeed);
         UpdateSpeedMenus();
+        // Choose the backend first: the video pet and the pixel pet have different window sizes,
+        // and the saved left/top position must be resolved with the dimensions that will be used.
+        TrySetAnimationBackend(saved.UsePixelAnimation, keepAnchor: false);
         PlaceFromPreferences(saved);
+        UpdateAnimationMenu();
         _nextWalk = StrollSchedule.NextWalkTime(DateTime.UtcNow, Random.Shared);
         _wasStrolling = false;
         try
@@ -96,7 +116,7 @@ public partial class PetWindow : Window
             _tray.Update(_controller.IsPaused, _controller.IsManualSleeping);
         }
         catch { _tray = null; }
-        Pet.BeginExternalAnimation("appear.mov");
+        if (!_usePixelAnimation) Pet.BeginExternalAnimation("appear.mov");
         _lastRenderingTime = null;
         CompositionTarget.Rendering += OnRendering;
         _timer.Start();
@@ -118,7 +138,14 @@ public partial class PetWindow : Window
         _rightSpeedMenu = CreateSpeedMenu("右向速度", goLeft: false);
         speed.Items.Add(_leftSpeedMenu);
         speed.Items.Add(_rightSpeedMenu);
-        var videoStatus = new MenuItem { Header = "动画源：加载中", IsEnabled = false };
+        var mode = new MenuItem { Header = "动画模式" };
+        _videoModeMenu = new MenuItem { Header = "视频动画（完整）", IsCheckable = true };
+        _videoModeMenu.Click += (_, _) => SetAnimationMode(false);
+        _pixelModeMenu = new MenuItem { Header = "像素动画（505 待机）", IsCheckable = true };
+        _pixelModeMenu.Click += (_, _) => SetAnimationMode(true);
+        mode.Items.Add(_videoModeMenu);
+        mode.Items.Add(_pixelModeMenu);
+        _animationStatus = new MenuItem { Header = "动画源：加载中", IsEnabled = false };
         var exit = new MenuItem { Header = "退出" };
         exit.Click += (_, _) => Close();
         menu.Items.Add(bubbleChat);
@@ -127,17 +154,84 @@ public partial class PetWindow : Window
         menu.Items.Add(pause);
         menu.Items.Add(sleep);
         menu.Items.Add(speed);
-        menu.Items.Add(videoStatus);
+        menu.Items.Add(mode);
+        menu.Items.Add(_animationStatus);
         menu.Items.Add(new Separator());
         menu.Items.Add(exit);
         menu.Opened += (_, _) =>
         {
             pause.Header = _controller.IsPaused ? "继续走动" : "暂停走动";
             sleep.Header = _controller.IsManualSleeping || _controller.IsAutoSleeping ? "唤醒" : "睡觉";
-            videoStatus.Header = Pet.IsUsingVideo ? "动画源：视频" : "动画源：视频不可用";
+            UpdateAnimationMenu();
             UpdateSpeedMenus();
         };
         return menu;
+    }
+
+    private void SetAnimationMode(bool pixel)
+    {
+        if (pixel != _usePixelAnimation) TrySetAnimationBackend(pixel);
+        UpdateAnimationMenu();
+    }
+
+    /// <summary>
+    /// Switches renderers without recreating the window. The video path stays untouched unless
+    /// selected; a missing or broken pixel asset simply refuses the switch.
+    /// </summary>
+    internal bool TrySetAnimationBackend(bool pixel, bool keepAnchor = true)
+    {
+        if (_exitAnimationStarted) return false;
+        var previous = _activeVisual;
+        if (pixel)
+        {
+            PixelPet.State = _controller.State;
+            if (!PixelPet.TryActivate()) return false;
+            _usePixelAnimation = true;
+            _activeVisual = PixelPet;
+            Pet.Visibility = Visibility.Collapsed;
+            PixelPet.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _usePixelAnimation = false;
+            _activeVisual = Pet;
+            PixelPet.Visibility = Visibility.Collapsed;
+            Pet.Visibility = Visibility.Visible;
+            Pet.State = _controller.State;
+            if (!ReferenceEquals(previous, Pet)) Pet.Advance(0);
+        }
+        var newWidth = pixel ? PixelPet.DisplayWidth : PetWidth;
+        var newHeight = pixel ? PixelPet.DisplayHeight : PetHeight;
+        if (newWidth <= 0 || newHeight <= 0) return false;
+        if (newWidth != _petWidth || newHeight != _petHeight)
+        {
+            var reposition = keepAnchor && IsLoaded && !double.IsNaN(Left) && !double.IsNaN(Top);
+            var oldArea = reposition ? CurrentMonitor().WorkingArea : default;
+            var oldCenter = Left + _petWidth / 2;
+            var oldBottom = Top + _petHeight;
+            _petWidth = newWidth;
+            _petHeight = newHeight;
+            Width = newWidth;
+            Height = newHeight;
+            if (reposition)
+            {
+                // Grow/shrink around the bottom centre so switching modes does not make the pet jump.
+                Left = PetGeometry.ClampX(oldCenter - newWidth / 2, oldArea, newWidth);
+                Top = Math.Clamp(oldBottom - newHeight, oldArea.Top,
+                    Math.Max(oldArea.Top, oldArea.Bottom - newHeight));
+            }
+        }
+        _walkMotion.Reset();
+        _lastRenderingTime = null;
+        UpdateAnimationMenu();
+        return true;
+    }
+
+    private void UpdateAnimationMenu()
+    {
+        if (_videoModeMenu is not null) _videoModeMenu.IsChecked = !_usePixelAnimation;
+        if (_pixelModeMenu is not null) _pixelModeMenu.IsChecked = _usePixelAnimation;
+        if (_animationStatus is not null) _animationStatus.Header = _activeVisual.SourceLabel;
     }
 
     private MenuItem CreateSpeedMenu(string header, bool goLeft)
@@ -186,13 +280,13 @@ public partial class PetWindow : Window
             _nextWalk = StrollSchedule.NextWalkTime(now, Random.Shared);
         _wasStrolling = _controller.IsStrolling;
 
-        if (!_dragging && !_controller.IsPaused && !chatting && !Pet.IsExternalAnimationActive && !_exitAnimationStarted)
+        if (!_dragging && !_controller.IsPaused && !_usePixelAnimation && !chatting && !_activeVisual.IsExternalAnimationActive && !_exitAnimationStarted)
         {
             var area = CurrentMonitor().WorkingArea;
             if (_controller.State == PetState.Idle && now >= _nextWalk)
             {
                 var goLeft = PetGeometry.PickStrollDirection(
-                    Left, area, PetWidth, Random.Shared.NextDouble(), MinStrollRoomPx);
+                    Left, area, _petWidth, Random.Shared.NextDouble(), MinStrollRoomPx);
                 if (!goLeft.HasValue || !_controller.TryStartStroll(goLeft.Value))
                 {
                     _nextWalk = now.AddSeconds(2);
@@ -200,8 +294,7 @@ public partial class PetWindow : Window
             }
         }
 
-        Pet.State = _controller.State;
-        Pet.FacingRight = false;
+        _activeVisual.State = _controller.State;
         _tray?.Update(_controller.IsPaused, _controller.IsManualSleeping || _controller.IsAutoSleeping);
     }
 
@@ -220,11 +313,11 @@ public partial class PetWindow : Window
     private void AdvanceFrame(TimeSpan elapsed)
     {
         if (_closing) return;
-        Pet.State = _controller.State;
+        _activeVisual.State = _controller.State;
         // Adopt any completed decode before deciding whether the animation clock may run.
-        Pet.Advance(0);
+        _activeVisual.Advance(0);
         var chatting = _chatWindow?.IsVisible == true || _bubbleWindow?.IsVisible == true || _chatRuntime.IsBusy;
-        var ready = !Pet.IsExternalAnimationActive && Pet.IsStateAnimationReady;
+        var ready = !_activeVisual.IsExternalAnimationActive && _activeVisual.IsStateAnimationReady;
         if (ready && !chatting && !_exitAnimationStarted)
         {
             if (_controller.IsMoving && !_dragging && !_controller.IsPaused)
@@ -235,7 +328,7 @@ public partial class PetWindow : Window
                 if (distance > 0)
                 {
                     var direction = _controller.IsStrollingRight ? 1 : -1;
-                    Left = PetGeometry.ClampX(Left + direction * distance, CurrentMonitor().WorkingArea, PetWidth);
+                    Left = PetGeometry.ClampX(Left + direction * distance, CurrentMonitor().WorkingArea, _petWidth);
                 }
             }
             else _walkMotion.Reset();
@@ -244,9 +337,9 @@ public partial class PetWindow : Window
         }
         else _walkMotion.Reset();
 
-        Pet.State = _controller.State;
+        _activeVisual.State = _controller.State;
         // The same elapsed interval drives both the video and its movement/state progression.
-        Pet.Advance(ready || Pet.IsExternalAnimationActive ? elapsed.TotalSeconds : 0);
+        _activeVisual.Advance(ready || _activeVisual.IsExternalAnimationActive ? elapsed.TotalSeconds : 0);
     }
 
 
@@ -302,7 +395,13 @@ public partial class PetWindow : Window
             _controller.EndDrag();
             ClampToCurrentMonitor();
         }
-        else _controller.Click();
+        else
+        {
+            var wasSleeping = _controller.IsManualSleeping || _controller.IsAutoSleeping;
+            _controller.Click();
+            _activeVisual.State = _controller.State;
+            if (_usePixelAnimation && !wasSleeping) PixelPet.TriggerClickGesture();
+        }
         _dragging = false;
         e.Handled = true;
     }
@@ -352,13 +451,13 @@ public partial class PetWindow : Window
         bubble.MaxHeight = Math.Min(520, area.Height);
         var width = bubble.ActualWidth > 0 ? bubble.ActualWidth : bubble.Width;
         var height = bubble.ActualHeight > 0 ? bubble.ActualHeight : bubble.MinHeight;
-        var right = Left + PetWidth / 2 + 16;
-        var left = Left + PetWidth / 2 - 16 - width;
+        var right = Left + _petWidth / 2 + 16;
+        var left = Left + _petWidth / 2 - 16 - width;
         var onRight = right + width <= area.Right || left < area.Left;
         bubble.SetTailSide(onLeft: onRight);
         bubble.Left = Math.Clamp(onRight ? right : left, area.Left, Math.Max(area.Left, area.Right - width));
         // Keep the tail near the character's face as the conversation grows upward.
-        bubble.Top = Math.Clamp(Top + 76 - height, area.Top, Math.Max(area.Top, area.Bottom - height));
+        bubble.Top = Math.Clamp(Top + _petHeight * (76.0 / PetHeight) - height, area.Top, Math.Max(area.Top, area.Bottom - height));
     }
 
     public void OpenFullChat()
@@ -376,8 +475,8 @@ public partial class PetWindow : Window
         }
         var area = CurrentMonitor().WorkingArea;
         var chat = new ChatWindow(_chatRuntime) { Owner = this };
-        chat.Left = Math.Clamp(Left + PetWidth + 12, area.Left, Math.Max(area.Left, area.Right - chat.Width));
-        chat.Top = Math.Clamp(Top + PetHeight - chat.Height, area.Top, Math.Max(area.Top, area.Bottom - chat.Height));
+        chat.Left = Math.Clamp(Left + _petWidth + 12, area.Left, Math.Max(area.Left, area.Right - chat.Width));
+        chat.Top = Math.Clamp(Top + _petHeight - chat.Height, area.Top, Math.Max(area.Top, area.Bottom - chat.Height));
         chat.ConversationActivity += (_, _) => _controller.Restore(_controller.IsPaused, manualSleeping: false);
         chat.IsVisibleChanged += (_, _) =>
         {
@@ -409,7 +508,7 @@ public partial class PetWindow : Window
     {
         var monitors = GetMonitors();
         var primary = Forms.Screen.PrimaryScreen?.DeviceName ?? monitors[0].Id;
-        var placement = ScreenPlacement.Resolve(saved, monitors, primary, PetWidth, PetHeight);
+        var placement = ScreenPlacement.Resolve(saved, monitors, primary, _petWidth, _petHeight);
         Left = placement.Left;
         Top = placement.Top;
     }
@@ -417,14 +516,14 @@ public partial class PetWindow : Window
     private void ClampToCurrentMonitor()
     {
         var monitor = CurrentMonitor();
-        Left = PetGeometry.ClampX(Left, monitor.WorkingArea, PetWidth);
+        Left = PetGeometry.ClampX(Left, monitor.WorkingArea, _petWidth);
         Top = Math.Clamp(Top, monitor.WorkingArea.Top,
-            Math.Max(monitor.WorkingArea.Top, monitor.WorkingArea.Bottom - PetHeight));
+            Math.Max(monitor.WorkingArea.Top, monitor.WorkingArea.Bottom - _petHeight));
     }
 
     private MonitorArea CurrentMonitor()
     {
-        var centerPoint = PointToScreen(new WpfPoint(PetWidth / 2, PetHeight / 2));
+        var centerPoint = PointToScreen(new WpfPoint(_petWidth / 2, _petHeight / 2));
         var center = new System.Drawing.Point((int)centerPoint.X, (int)centerPoint.Y);
         var screen = Forms.Screen.FromPoint(center) ?? Forms.Screen.PrimaryScreen!;
         return ToMonitorArea(screen);
@@ -471,7 +570,7 @@ public partial class PetWindow : Window
             _chatWindow?.CloseForExit();
             _bubbleWindow?.CloseForExit();
             _exitMemoryTask = _chatRuntime.EndConversationAsync();
-            Pet.BeginExternalAnimation("disappear.mov", CloseAfterExitAnimation);
+            _activeVisual.BeginExternalAnimation("disappear.mov", CloseAfterExitAnimation);
             return;
         }
         _closing = true;
@@ -482,7 +581,8 @@ public partial class PetWindow : Window
         _preferences.Save(new PetPreferences(monitor.Id, Left, _controller.IsPaused, _controller.IsManualSleeping)
         {
             LeftWalkSpeed = _leftWalkSpeed,
-            RightWalkSpeed = _rightWalkSpeed
+            RightWalkSpeed = _rightWalkSpeed,
+            UsePixelAnimation = _usePixelAnimation
         });
         _tray?.Dispose();
         _chatRuntime.Dispose();

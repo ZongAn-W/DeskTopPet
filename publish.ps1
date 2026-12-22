@@ -7,9 +7,28 @@ if ($LASTEXITCODE -ne 0) {
 }
 $videoSource = Join-Path $PSScriptRoot 'videos'
 $videoDestination = Join-Path $output 'Assets/Video'
-if (Test-Path $videoSource) {
-    New-Item -ItemType Directory -Force -Path $videoDestination | Out-Null
-    Get-ChildItem -LiteralPath $videoSource -Filter *.mov -File | Copy-Item -Destination $videoDestination -Force
+New-Item -ItemType Directory -Force -Path $videoDestination | Out-Null
+
+# Only the clips referenced by VideoClipCatalog are runtime assets. The other clips in videos/
+# belong to the retired sprite pipeline and must not be copied into the distribution.
+$runtimeClips = 'appear.mov', 'disappear.mov', 'idle-blink.mov', 'sigh.mov'
+foreach ($clip in $runtimeClips) {
+    $source = Join-Path $videoSource $clip
+    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+        throw "Missing runtime video asset: $source"
+    }
+    Copy-Item -LiteralPath $source -Destination (Join-Path $videoDestination $clip) -Force
+}
+
+# Earlier versions copied every *.mov file. Prune those builds' unused top-level clips so an
+# existing publish directory converges to the same lean layout.
+$obsoleteClips = 'stand-right.mov', 'turn-right.mov', 'turn.mov', 'walk-loop.mov',
+    'walk-right.mov', 'walk-start.mov', 'walk-stop.mov'
+foreach ($clip in $obsoleteClips) {
+    $stale = Join-Path $videoDestination $clip
+    if (Test-Path -LiteralPath $stale -PathType Leaf) {
+        Remove-Item -LiteralPath $stale -Force
+    }
 }
 $leftWalkSource = Join-Path $PSScriptRoot 'src/DesktopPet/Assets/Video/LeftWalk'
 $leftWalkDestination = Join-Path $videoDestination 'LeftWalk'

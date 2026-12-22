@@ -1,90 +1,40 @@
-# Source clips
+# 本地源视频目录
 
-The original video clips the sprite frames were extracted from. They are kept here so the art can
-be re-derived, and they are **deliberately not committed** — see the bottom of this file.
+本目录保存视频模式素材的本地工作副本。`.mov` 都被 `.gitignore` 排除（全局 `*.mov` 与 `videos/*.mov`），**不会随源码克隆**；本 README 跟踪。发布时由根目录 [publish.ps1](../publish.ps1) 复制到 `publish/win-x64-current/Assets/Video/`。素材/照片可能有私密性，未经确认不要推送到公开仓库。
 
-| File | Size | Resolution | Frames | Used for |
-| --- | --- | --- | --- | --- |
-| `idle-blink.mov` | 24.8 MB | 640×640 | 122 @ 30 fps | `Assets/Character/idle/` (122 frames) |
-| `sigh.mov` | 26.7 MB | 640×640 | 122 @ 30 fps | `Assets/Character/sigh/` (122 frames) |
-| `turn.mov` | 31.5 MB | 640×640 | 122 @ 30 fps | `Assets/Character/turn_left/` (66) and `turn_back/` (57) |
-| `walk-start.mov` | 16.6 MB | 640×640 | 65 @ 30 fps | `Assets/Character/walk_start/` (62) |
-| `walk-loop.mov` | 24.1 MB | 640×640 | 93 @ 30 fps | `Assets/Character/walk_left/` (93) |
-| `walk-stop.mov` | 6.6 MB | 640×640 | 33 @ 30 fps | `Assets/Character/walk_stop/` (32) |
+## 当前会被发布的片段
 
-All are QuickTime `qtrle` (`rle `) with an `argb` colour space — a **real alpha channel**, not a black
-matte — plus a silent `pcm_s16le` audio track that nothing uses.
+下表文件位于本目录，由 `publish.ps1` 白名单复制到输出 `Assets/Video/`（缺失会抛错）：
 
-## The left-walk set
+| 文件 | 大小 | 引用/用途 |
+| --- | ---: | --- |
+| `appear.mov` | 17,531,704 bytes | 视频后端进入动画（`PetWindow` 启动请求 `appear.mov`） |
+| `disappear.mov` | 40,201,177 bytes | 视频后端退出动画（关闭时请求 `disappear.mov` 完成回调） |
+| `idle-blink.mov` | 26,011,290 bytes | `PetState.Idle`：待机呼吸/眨眼循环 |
+| `sigh.mov` | 27,994,849 bytes | `PetState.Sighing`：点击叹气回应 |
 
-`walk-start` / `walk-loop` / `walk-stop` are three consecutive slices of **one continuous walk to the
-left**, which is why their cuts interlock rather than each standing alone:
+右/左行走六段不在本目录发布，而是由 `publish.ps1` 从 `src/DesktopPet/Assets/Video/LeftWalk` 与 `RightWalk` 复制到输出同名子目录：
 
-- `walk-start` drops its first 3 frames, a static standing hold (motion is zero on frames 0–2), and
-  keeps source frames 3..64.
-- `walk-loop` keeps source frames 0..92 unchanged. Its first frame is *not* a repeat of
-  `walk-start`'s last frame — they were verified to differ (mean pixel difference 6.0) — so no trim
-  was needed at that seam.
-- `walk-stop` **drops source frame 0**, because frame 0 is byte-identical to `walk-loop`'s last frame.
-  That duplicate is the only true seam overlap in the set.
+| 子目录 | 文件 | `VideoClipCatalog` 对应状态 |
+| --- | --- | --- |
+| `src/DesktopPet/Assets/Video/LeftWalk/` | `left-walk-1.mov`、`left-walk-2.mov`、`left-walk-3.mov` | `TurningLeft`、`WalkingLeft`、`TurningBack` |
+| `src/DesktopPet/Assets/Video/RightWalk/` | `right-walk-1.mov`、`right-walk-2.mov`、`right-walk-3.mov` | `TurningRight`、`WalkingRight`、`StandingRight` |
 
-Measured properties, worth knowing before wiring them up:
+这些行走 `.mov` 同样被 git 忽略，只存在于本机工作副本/发布目录。各状态跳帧/限帧规则、FFmpeg 查找、透明播放细节见 [Assets/Video/README.md](../src/DesktopPet/Assets/Video/README.md)。
 
-- **The walk is in place.** The body centroid moves ≤ 8 px across the whole clip, so horizontal
-  travel is the app's job, not the animation's. There is nothing to compensate for.
-- **The stride repeats every 46 frames** (1.53 s) — confirmed by a lag sweep on `walk-loop`, which
-  bottoms out sharply at lag 46 and again at 92. A full stride is two steps.
-- **The source has duplicated frames.** Every 5th frame is byte-identical to its neighbour
-  (`walk-start` 12 such repeats, `walk-loop` 18, `walk-stop` 7). This is an artifact of how the clips
-  were encoded, not motion. They were kept so that playback timing stays 1:1 with the source; drop
-  one frame of each pair if you ever want a ~20% smaller set with identical playback.
-- **Play them at 30 fps.** At the 8 fps the older walk entries assumed, the stride would stretch to
-  5.75 s and read as slow motion. `SpriteAnimator` needs these states at 30 fps.
-- Only the **left** direction exists. `walk_right` has no source footage; mirroring is not a safe
-  substitute here for the same reason it is not for the turns (it would flip her centre-parted hair
-  and coat lapels).
+## 本地保留但当前不发布的素材
 
-## Regenerating frames
+目录里还留有早期动作实验/旧PNG管线/矢量回退阶段的源片段，例如：
 
-1. **Decode with ffmpeg, never OpenCV.** `cv2.VideoCapture` silently drops the qtrle alpha channel
-   and hands back three channels with transparency flattened to black. ffmpeg is not on PATH here;
-   `pip install imageio-ffmpeg` provides a binary, or use any ffmpeg:
+- `turn.mov`、`walk-start.mov`、`walk-loop.mov`、`walk-stop.mov`：更早的转身、起步/循环/收步实验；
+- `turn-right.mov`、`walk-right.mov`、`stand-right.mov`：旧右侧动作候选；当前右侧使用 `RightWalk/right-walk-1..3.mov` 三段方案；
+- 其它未列入上表的文件。
 
-   ```powershell
-   ffmpeg -i videos/turn.mov -vf "format=rgba" turn_%03d.png
-   ```
+它们**不是当前运行时的必需文件**。`publish.ps1` 只复制上述白名单并使用 `LeftWalk/RightWalk` 目录；还会从已有发布目录删除旧顶层片段以免交付膨胀。保留这些文件仅供追溯，换成新素材前先核对 `VideoClipCatalog`、`VideoPlaybackTests` 与实际播放。
 
-2. **Map onto the 180 × 210 canvas** by scaling the *whole* 640×640 frame uniformly by `0.2805`
-   (Lanczos) and pasting the resulting 180×180 at offset `(0, 15)` with straight alpha compositing:
+## 环境依赖与限制
 
-   ```python
-   canvas = Image.new('RGBA', (180, 210), (0, 0, 0, 0))
-   canvas.alpha_composite(frame.resize((180, 180), Image.LANCZOS), (0, 15))
-   ```
-
-   This reproduces the committed idle frames at alpha IoU 0.9986 and pixel-identical output, so it is
-   the convention the whole art set follows.
-
-3. **Check the feet baseline, not just the canvas size.** Every frame must keep the bottom of the
-   shoes on the same row — `y = 188` for the current art — or the pet bobs vertically as it animates.
-
-4. **Run a clean build afterwards** (`dotnet clean` then `dotnet build`). An incremental build does
-   not notice that a resource file was added, renamed or deleted, so the old images keep being served
-   and the app appears unchanged.
-
-`turn.mov` is a **~270° turnaround**, not a 90° turn: front → left profile (~frame 25) → back of the
-head (~38) → back around to the left side → front. The two arcs are cut at source frame 65, which is
-why `turn_left` and `turn_back` share that frame. See the "Character frames" section of the repository
-README for the measured timeline.
-
-## Why these are not in git
-
-Together they are about **113 MB**, roughly 93% of the working tree, so the source clips remain
-ignored rather than committed. `.gitignore` excludes `videos/*.mov` (and `*.mov` generally). This
-README itself **is** committed, so the folder and these instructions survive a clone even though the
-clips do not.
-
-The committed PNG frames remain the fallback: a fresh clone builds and runs without these files or
-FFmpeg. To enable runtime video playback, `publish.ps1` copies these clips to `Assets/Video` beside
-the executable when they are present. FFmpeg is a separate dependency and is not bundled by the
-publish script.
+- 视频解码依赖 FFmpeg。本机工作副本的 `tools/ffmpeg.exe` 被git忽略；`publish.ps1` 仅复制 `tools/ffmpeg.exe` 到输出 `Assets/Video/ffmpeg.exe`。也可用 `DESKTOPPET_FFMPEG` 指定可执行文件或让 PATH 提供。再分发前检查FFmpeg许可。
+- 视频在播放时由FFmpeg解码成180×210帧缓存，不需要预先提取PNG序列。旧 `Assets/Character/*.png`、旧 `tools/make_photo_pet.py` 生成的帧和旧矢量占位均已退出运行时；`tools/make_photo_pet.py` 只作历史脚本保留。
+- 像素模式与这里完全独立：其256×256源帧嵌入EXE。删除/缺少上述视频素材不影响像素待机，只影响视频模式对应动画；`publish.ps1` 仍要求四个顶层片段存在，请保证交付完整。
+- 早期动作视频的生成提示词仅作为历史放在 [docs/prompts](../docs/prompts/)；最终采用的剪辑/跳帧以当前代码和测试为准。

@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "canvas": {
+    "width": 256,
+    "height": 256,
+    "scale": 1
+  },
+  "animations": {
+    "idle": {
+      "sheet": "character.png",
+      "loop": true,
+      "frames": [
+        {
+          "x": 0,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 256,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 512,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 768,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 1024,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 1280,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 1536,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        },
+        {
+          "x": 1792,
+          "y": 0,
+          "width": 256,
+          "height": 256,
+          "durationMs": 300
+        }
+      ]
+    }
+  },
+  "stateMap": {
+    "Idle": "idle",
+    "WalkingLeft": "idle",
+    "WalkingRight": "idle",
+    "Responding": "idle",
+    "Sleeping": "idle",
+    "Dragging": "idle",
+    "Sighing": "idle",
+    "TurningLeft": "idle",
+    "WalkStarting": "idle",
+    "WalkStopping": "idle",
+    "TurningBack": "idle",
+    "TurningRight": "idle",
+    "StandingRight": "idle"
+  },
+  "viewport": {
+    "x": 48,
+    "y": 0,
+    "width": 160,
+    "height": 248
+  },
+  "display": {
+    "width": 80,
+    "height": 124
+  }
+}

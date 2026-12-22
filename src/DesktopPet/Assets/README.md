@@ -1,47 +1,26 @@
-# Character assets
+# 桌宠素材目录
 
-Runtime `.mov` clips and FFmpeg decoding are the only animation source used by the desktop app.
-PNG frames are not loaded or embedded. See `Assets/Video/README.md` for clip filenames and publish
-behavior.
+本目录只放程序会在运行时读取的素材。旧的 `Assets/Character/*.png` 逐帧文件夹和占位向量/PNG 流程已移除，不再被 csproj 嵌入；历史原因与旧美术尝试见根目录 [HANDOFF.md](../../../HANDOFF.md) 与 [docs/pixel-animation/README.md](../../../docs/pixel-animation/README.md)。
 
-Character frames live here, **one folder per animation**. The folder name is the key
-`SpriteAnimator` looks for, and it maps to a `PetState` via the `Animations` table in
-`src/DesktopPet/SpriteAnimator.cs`:
+## 当前文件
 
-| Folder | State | Rate | Frames committed |
-| --- | --- | --- | --- |
-| `idle` | Idle | 30 fps | 122 |
-| `sigh` | Sighing | 30 fps | 122 |
-| `walk_left` | Walking left | 30 fps | 93 |
-| `walk_right` | Walking right | 30 fps | 159 |
-| `respond` | Click response | 8 fps | none |
-| `sleep` | Sleeping | 8 fps | none |
-| `drag` | Being dragged | 8 fps | none |
-| `turn_left` | Turning to face left | 30 fps | 66 |
-| `turn_back` | Turning back to face front | 30 fps | 42 |
+| 路径 | 是否进发布 | 用途 |
+| --- | --- | --- |
+| `DesktopPet.ico` | 是，嵌入 EXE 资源 | 应用/任务栏/快捷方式图标；csproj `<ApplicationIcon>` |
+| `Pixel/animations.json` | 是，`EmbeddedResource` 逻辑名 `DesktopPet.Pixel.animations.json` | 505像素模式清单：源画布256×256、viewport `(48,0,160,248)`、display 80×124、`idle` 8帧×300ms、全部状态映射idle |
+| `Pixel/character.png` | 是，`EmbeddedResource` 逻辑名 `DesktopPet.Pixel.character.png` | 当前8帧横排精灵表 **2048×256 RGBA**，每格256×256；505基础帧经脸颊清理、肤色提亮去黄后+4张256原生预乘Alpha插值帧 |
+| `Video/LeftWalk/*.mov` | 发布脚本复制到输出 `Assets/Video/LeftWalk/` | 视频模式左向行走三段（原地转身/行进/收步），本地忽略文件 |
+| `Video/RightWalk/*.mov` | 发布脚本复制到输出 `Assets/Video/RightWalk/` | 视频模式右向三段（原地转向/行进/站定），本地忽略文件 |
+| `Video/README.md` | 源码文档 | 视频素材查找、分组、发布规则 |
 
-## Adding or replacing an animation
+`Pixel/animations.json`、`Pixel/character.png` 是当前像素后端唯一运行时素材；`src/DesktopPet.Core/PixelAnimationManifest.cs` 校验尺寸/矩形/时长/状态映射，`PixelPetVisual.cs` 加载并渲染。具体生成流程、脸颊清理坐标、预览和测试见 [像素动画文档](../../../docs/pixel-animation/README.md)。
 
-Name frames `000.png`, `001.png`, … inside the state's folder — plain zero-padded numbers, no
-prefix, since the folder already identifies the animation. Numbers must run from 0 **without
-gaps**: loading stops at the first missing index, and everything after the gap is silently ignored.
+## 改素材时
 
-- Keep every image on a **180 × 210** canvas with a **stable feet baseline** (the bottom of the
-  shoes must stay on the same row — currently `y = 188` — or the pet will bob as it animates).
-- Transparent background, true alpha channel (`Format32bppArgb`), no text or watermarks.
-- A state with no frames falls back to the vector placeholder in `PetVisual.cs`; it does not stop
-  the app. Adding art for some states but not others is therefore legal but shows as an abrupt
-  switch between rendered and placeholder art.
-- After adding, renaming or deleting frame files, run a **clean** build (`dotnet clean`, then
-  `dotnet build`). An incremental build does not re-embed changed resources, so the old images keep
-  being served and the app appears not to change.
+- 像素清单与源帧必须同步测试：当前期望 `canvas=256×256`、8帧、每帧宽高256×256、每帧300ms、显示80×124；WPF实际渲染和清理后的脸颊回归坐标在 `tests/DesktopPet.Windows.Tests/PixelAnimationVisualTests.cs`。替换形象时要同时更新文档断言，不要只换图不改规格。
+- 像素资源是 csproj 通配嵌入。替换后先 Release 构建并跑全量测试；若 IDE 仍显示旧画面，清理 `bin/obj` 后重建。发布前先退出运行中的 `DesktopPet.exe`，再运行根目录 `publish.ps1`。
+- 视频 `.mov`、`tools/ffmpeg.exe` 与本机 `videos/*.mov` 不提交源码，详见 [Video/README.md](Video/README.md) 和 [videos/README.md](../../../videos/README.md)。只把有再分发权限的素材打进发布包。
 
-`turn_left` / `turn_back` are authored but not yet wired to a state — there is no `TurningLeft` /
-`TurningBack` member on `PetState`. See the "Character frames" section of the repository README for
-how those arcs were cut and what is needed to hook them up.
+## 私密资料
 
-## Source photographs
-
-Source photos and reference clips are **not** read at runtime and are **not** committed. Keep them
-outside this folder (they are git-ignored), and never copy a photograph into `Assets/Character` —
-the folder is embedded into the executable wholesale.
+参考照片原图/抠图、`art-source/` 下的原始512母版、AI候选、失败8帧、脸部模板草稿、QA对比和偏好备份被 `.gitignore` 忽略，**不要复制到本目录或发布目录**。本目录及其 `Pixel/` 子目录会进入程序集或发布输出。
